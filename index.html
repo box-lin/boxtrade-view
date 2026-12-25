@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow, noarchive" />
+  <meta name="description" content="BoxTrade 自动化交易策略决策与风控可视化看板（端到端加密）" />
+  <title>BoxTrade — 策略决策与风控看板</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231e3a5f'/%3E%3Cpath d='M8 21l5-6 4 3 7-9' fill='none' stroke='%23ffffff' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <!-- Lock Screen (Default visible until decrypted in browser) -->
+  <main id="lock-screen" class="lock-shell" aria-label="安全访问验证">
+    <section class="lock-card">
+      <div class="lock-header">
+        <div class="lock-mark" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="4" y="11" width="16" height="10" rx="2"></rect>
+            <path d="M8 11V7a4 4 0 0 1 8 0v4"></path>
+          </svg>
+        </div>
+        <div>
+          <h1 class="lock-title">BoxTrade 决策看板</h1>
+          <p class="lock-subtitle">Robinhood MCP 自动化策略 · 私密视图</p>
+        </div>
+      </div>
+
+      <p class="lock-note">
+        本页数据在构建阶段已通过 <code>AES-256-GCM</code> 与 <code>PBKDF2</code> 加密，静态页面不包含任何明文账户或交易记录。输入你的访问口令后仅在当前浏览器本地解密。
+      </p>
+
+      <form id="unlock-form" class="lock-form" autocomplete="off">
+        <label for="passcode-input" class="field-label">访问口令</label>
+        <div class="input-group">
+          <input
+            id="passcode-input"
+            type="password"
+            class="text-input"
+            placeholder="输入 DASHBOARD_PASSCODE"
+            required
+            autofocus
+          />
+          <button type="button" id="toggle-passcode-btn" class="ghost-icon-btn" aria-label="显示或隐藏口令">
+            显示
+          </button>
+        </div>
+
+        <label class="checkbox-row">
+          <input type="checkbox" id="remember-device" />
+          <span>记住在此设备（保存在本地浏览器，随时可点右上角锁定清除）</span>
+        </label>
+
+        <p id="lock-error" class="lock-error" role="alert" hidden></p>
+
+        <button type="submit" id="unlock-btn" class="primary-btn">
+          解锁看板
+        </button>
+      </form>
+
+      <footer class="lock-footer">
+        <span>本地解密 · 零服务端回传 · 账号已脱敏</span>
+      </footer>
+    </section>
+  </main>
+
+  <!-- Authenticated Application Shell -->
+  <div id="app-shell" class="app-shell" hidden>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand-group">
+          <div class="brand-row">
+            <h1 class="brand-title">BoxTrade</h1>
+            <span id="mode-badge" class="badge badge-neutral">--</span>
+            <span id="options-mode-badge" class="badge badge-neutral" hidden>--</span>
+          </div>
+          <p id="as-of-meta" class="brand-meta">数据加载中…</p>
+        </div>
+
+        <nav class="tab-nav" role="tablist" aria-label="看板视图切换">
+          <button type="button" class="tab-btn active" role="tab" aria-selected="true" data-tab="overview" id="tab-overview">
+            净值与风控
+          </button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="decisions" id="tab-decisions">
+            每日决策流
+          </button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="ledger" id="tab-ledger">
+            交易与运维
+          </button>
+          <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="strategy" id="tab-strategy">
+            策略配置
+          </button>
+        </nav>
+
+        <div class="topbar-actions">
+          <button type="button" id="glossary-btn" class="secondary-btn" title="查看所有状态与风控术语的通俗解释">
+            术语速查
+          </button>
+          <button type="button" id="lock-now-btn" class="secondary-btn" title="清除本地会话并重新锁定">
+            锁定
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="container">
+      <!-- Operational / Halt Alert Banner (only shown when relevant) -->
+      <div id="status-banner" class="alert-banner" hidden></div>
+
+      <!-- TAB 1: Overview & Equity / PnL / Risk -->
+      <section id="panel-overview" class="tab-panel" role="tabpanel" aria-labelledby="tab-overview">
+        <!-- KPI Row -->
+        <div id="kpi-grid" class="kpi-grid"></div>
+
+        <!-- Main Chart + Loss Limits / Allocation -->
+        <div class="overview-main-grid">
+          <article class="card chart-card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">净值、盈亏与仓位演进</h2>
+                <p id="chart-subtitle" class="card-subtitle">点击任意交易日可直达当日 Phase A / B 决策详情</p>
+              </div>
+              <div class="segmented" role="group" aria-label="图表视图切换">
+                <button type="button" class="seg-btn active" data-chart-mode="equity" id="chart-mode-equity">总资产</button>
+                <button type="button" class="seg-btn" data-chart-mode="pnl" id="chart-mode-pnl">盈亏拆解</button>
+                <button type="button" class="seg-btn" data-chart-mode="allocation" id="chart-mode-allocation">持仓/现金比</button>
+              </div>
+            </div>
+            <div id="chart-legend" class="chart-legend"></div>
+            <div class="chart-stage" id="main-chart-stage">
+              <div id="main-chart-svg"></div>
+              <div id="chart-tooltip" class="chart-tooltip" hidden></div>
+            </div>
+          </article>
+
+          <aside class="side-stack">
+            <article class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">股+期联合 MTM 熔断监控</h2>
+                  <p class="card-subtitle">日/周总浮盈+已实现相对 Net Deposits</p>
+                </div>
+                <span id="loss-limit-badge" class="badge badge-gain">OK</span>
+              </div>
+              <div id="loss-limit-body" class="loss-limit-body"></div>
+            </article>
+
+            <article class="card">
+              <div class="card-header">
+                <div>
+                  <h2 class="card-title">仓位与现金缓冲</h2>
+                  <p class="card-subtitle">正股 + 单腿期权槽位与 10% 现金底线</p>
+                </div>
+              </div>
+              <div id="allocation-body" class="allocation-body"></div>
+            </article>
+          </aside>
+        </div>
+
+        <!-- Held Positions Risk Radar -->
+        <section class="section-block">
+          <div class="section-head">
+            <div>
+              <h2 class="section-title">当前持仓风控雷达（正股 &amp; 单腿期权）</h2>
+              <p class="section-subtitle">正股波动/保本追踪止损与三档止盈；期权 DTE 倒计时、硬止损与虚拟棘轮锁利</p>
+            </div>
+            <span id="held-count-meta" class="mono-meta"></span>
+          </div>
+          <div id="held-positions-grid" class="positions-grid"></div>
+        </section>
+
+        <!-- Recent Executions Preview -->
+        <section class="section-block">
+          <div class="section-head">
+            <div>
+              <h2 class="section-title">近期真实成交</h2>
+              <p class="section-subtitle">涵盖正股与单腿期权（Limit GFD），自动合并成交对账</p>
+            </div>
+            <button type="button" class="text-link-btn" id="view-all-orders-btn">查看全部记录 →</button>
+          </div>
+          <article class="card table-card">
+            <div class="table-wrap" id="recent-orders-wrap"></div>
+          </article>
+        </section>
+      </section>
+
+      <!-- TAB 2: Daily Phase A & B Decision Stream -->
+      <section id="panel-decisions" class="tab-panel" role="tabpanel" aria-labelledby="tab-decisions" hidden>
+        <div class="decisions-layout">
+          <aside class="card date-rail">
+            <div class="rail-header">
+              <h2 class="card-title">交易日历</h2>
+              <input type="search" id="symbol-filter-input" class="compact-input" placeholder="按代码筛选，如 FAST" />
+              <div class="filter-pills" id="date-filter-pills">
+                <button type="button" class="pill-btn active" data-filter="all">全部</button>
+                <button type="button" class="pill-btn" data-filter="orders">有成交</button>
+                <button type="button" class="pill-btn" data-filter="blocked">有拦截</button>
+                <button type="button" class="pill-btn" data-filter="failure">数据异常</button>
+              </div>
+            </div>
+            <div id="date-list" class="date-list"></div>
+          </aside>
+
+          <div id="day-detail-pane" class="day-detail-pane"></div>
+        </div>
+      </section>
+
+      <!-- TAB 3: Reconciled Ledger, Rejection Analytics, Ops Health & Rules -->
+      <section id="panel-ledger" class="tab-panel" role="tabpanel" aria-labelledby="tab-ledger" hidden>
+        <div class="two-col-grid">
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">Phase B 买入拦截归因</h2>
+                <p id="rejection-subtitle" class="card-subtitle">历次 risk_check 未通过的机械风控原因分布</p>
+              </div>
+            </div>
+            <div id="rejection-chart" class="bars-list"></div>
+          </article>
+
+          <article class="card">
+            <div class="card-header">
+              <div>
+                <h2 class="card-title">运维健康与多时段执行节奏</h2>
+                <p class="card-subtitle">v3 计划时段：B1 08:45 / B2 11:30 / B3 14:35 CT（历史 v1 为 08:35 CT）</p>
+              </div>
+            </div>
+            <div id="ops-health-body" class="ops-health-body"></div>
+          </article>
+        </div>
+
+        <section class="section-block">
+          <div class="section-head">
+            <div>
+              <h2 class="section-title">完整实盘成交账本</h2>
+              <p class="section-subtitle">包含正股开仓/止损/止盈与单腿期权 BTO/STC 全部订单</p>
+            </div>
+          </div>
+          <article class="card table-card">
+            <div class="table-wrap" id="full-orders-wrap"></div>
+          </article>
+        </section>
+      </section>
+
+      <!-- TAB 4: Full Strategy Configuration & Rules Reference -->
+      <section id="panel-strategy" class="tab-panel" role="tabpanel" aria-labelledby="tab-strategy" hidden>
+        <div id="strategy-pipeline-card"></div>
+
+        <section class="section-block">
+          <div class="section-head">
+            <div>
+              <h2 class="section-title">实时策略参数配置（动态同步自 risk_rules.json）</h2>
+              <p class="section-subtitle">以下数值均在构建时直接从仓库配置读取并已脱敏（不含账号、关联账户与期权单号）</p>
+            </div>
+          </div>
+          <div id="rules-grid" class="strategy-rules-grid"></div>
+        </section>
+
+        <section class="section-block">
+          <div class="section-head">
+            <div>
+              <h2 class="section-title">置信度评级、股期路由与仓位档位标准</h2>
+              <p class="section-subtitle">Phase A 按固定 Rubric 评级，Phase B 机械路由至单腿期权或激进碎股</p>
+            </div>
+          </div>
+          <div id="conviction-rubric-wrap"></div>
+        </section>
+
+        <section class="section-block">
+          <div class="section-head">
+            <div>
+              <h2 class="section-title">标准风险标签（risk_flags）分级定义速查</h2>
+              <p class="section-subtitle">v3 区分「轻度标签（最高中置信）」与「严重标签（强制低置信）」，杜绝非实质性误杀</p>
+            </div>
+          </div>
+          <div id="risk-flags-glossary" class="glossary-grid"></div>
+        </section>
+
+        <section class="section-block">
+          <article class="card">
+            <details class="raw-json-details">
+              <summary>查看脱敏后的完整 risk_rules.json 原始配置</summary>
+              <pre id="raw-rules-json" class="json-code-block"></pre>
+            </details>
+          </article>
+        </section>
+      </section>
+    </main>
+  </div>
+
+  <!-- Shared Floating Term Tooltip -->
+  <div id="term-tooltip" class="term-tooltip" role="tooltip" hidden></div>
+
+  <!-- Quick Terminology Glossary Modal -->
+  <div id="glossary-modal" class="modal-backdrop" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="glossary-modal-title">
+      <div class="modal-head">
+        <div>
+          <h2 id="glossary-modal-title" class="card-title">一分钟看懂看板标签</h2>
+          <p class="card-subtitle">页面上任意带小圆点提示的标签，鼠标悬停或手机轻点也能随时查看解释</p>
+        </div>
+        <button type="button" id="glossary-close-btn" class="secondary-btn" aria-label="关闭术语速查">关闭</button>
+      </div>
+      <div id="glossary-modal-body" class="modal-body"></div>
+    </div>
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
